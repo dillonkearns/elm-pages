@@ -1424,7 +1424,7 @@ startFetcher fetcherKey transitionId options model =
             , tracker = Nothing
             , body = Http.stringBody "application/x-www-form-urlencoded" encodedBody
             , headers = options.headers |> List.map (\( name, value ) -> Http.header name value)
-            , url = options.url |> Maybe.withDefault (UrlPath.join [ model.url.path, "content.dat" ] |> UrlPath.toAbsolute)
+            , url = options.url |> Maybe.withDefault ((UrlPath.join [ model.url.path, "content.dat" ] |> UrlPath.toAbsolute) ++ queryString model.url)
             , method = "POST"
             , timeout = Nothing
             }
@@ -1503,7 +1503,21 @@ startFetcher2 config fromPageReload fetcherKey transitionId formData model =
             , headers = []
 
             -- TODO use formData.method to do either query params or POST body
-            , url = formData.action |> Url.fromString |> Maybe.map (\{ path } -> UrlPath.join [ path, "content.dat" ] |> UrlPath.toAbsolute) |> Maybe.withDefault "/"
+            , url =
+                formData.action
+                    |> Url.fromString
+                    |> Maybe.map
+                        (\actionUrl ->
+                            (UrlPath.join [ actionUrl.path, "content.dat" ] |> UrlPath.toAbsolute)
+                                ++ (case formData.method of
+                                        Form.Post ->
+                                            queryString actionUrl
+
+                                        Form.Get ->
+                                            ""
+                                   )
+                        )
+                    |> Maybe.withDefault "/"
             , method = formData.method |> methodToString
             , timeout = Nothing
             }
@@ -1575,6 +1589,13 @@ submittedUrl currentUrl formData =
 urlFromAction : Url -> Maybe FormData -> Url
 urlFromAction currentUrl fetchInfo =
     fetchInfo |> Maybe.map .action |> Maybe.andThen Url.fromString |> Maybe.withDefault currentUrl
+
+
+queryString : Url -> String
+queryString url =
+    url.query
+        |> Maybe.map (\encoded -> "?" ++ encoded)
+        |> Maybe.withDefault ""
 
 
 {-| The browser app, started without page data (see [`init`](#init)).
@@ -1754,7 +1775,8 @@ fetchRouteData transitionKey toMsg config url details =
                         -- TODO extract this to something unit testable
                         -- TODO make states mutually exclusive for submissions and direct URL requests (shouldn't be possible to append two query param strings)
                         Form.Post ->
-                            ""
+                            urlFromAction url details
+                                |> queryString
 
                         Form.Get ->
                             url.query
